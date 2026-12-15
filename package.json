@@ -1,0 +1,14 @@
+{
+  "name": "bos-report-viewer",
+  "version": "1.1.0",
+  "private": true,
+  "dependencies": {
+    "7z-wasm": "^1.2.0",
+    "sql.js": "^1.17.0",
+    "xlsx": "^0.18.5"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

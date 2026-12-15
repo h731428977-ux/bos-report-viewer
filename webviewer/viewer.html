@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>伯俊报表在线透视查看器</title>
+  <link rel="stylesheet" href="./viewer.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Toolbar -->
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span id="reportTitle" class="report-title">伯俊报表在线透视查看器</span>
+        <span id="metaRows" class="meta-badge" style="display:none;">0 行</span>
+        <span id="metaTime" class="meta-badge" style="display:none;"></span>
+        <span id="metaPerf" class="meta-badge" style="display:none;"></span>
+      </div>
+      <div class="toolbar-right">
+        <div class="tab-group">
+          <button id="tabPivot" class="tab-btn active" type="button">多维透视</button>
+          <button id="tabRaw" class="tab-btn" type="button">原始明细</button>
+        </div>
+        <input id="searchInput" class="search-input" type="text" placeholder="搜索款号 / 店仓 / 颜色..." />
+        <button id="btnToggleDesigner" class="btn" type="button">收起维度</button>
+        <button id="btnResetLayout" class="btn" type="button">重置布局</button>
+        <button id="btnExportPivot" class="btn btn-success" type="button">导出透视Excel</button>
+        <button id="btnExportRaw" class="btn" type="button">导出明细</button>
+        <button id="btnOpenLocal" class="btn" type="button">打开本地.cus</button>
+        <input id="fileInput" type="file" accept=".cus,.sdb" style="display:none;" />
+        <button id="btnFullscreen" class="btn btn-primary" type="button" style="display:none;">全屏</button>
+        <button id="btnClose" class="btn btn-danger-ghost" type="button" style="display:none;">关闭</button>
+      </div>
+    </div>
+
+    <!-- Pivot Designer -->
+    <div id="designerPanel" class="designer-panel">
+      <div class="zone-row">
+        <div class="zone-label">行维度 (V)</div>
+        <div id="rowZone" class="zone-chips" data-zone="row"></div>
+      </div>
+      <div class="zone-row">
+        <div class="zone-label">列维度 (H)</div>
+        <div id="colZone" class="zone-chips" data-zone="col"></div>
+      </div>
+      <div class="zone-row">
+        <div class="zone-label">指标统计</div>
+        <div id="factZone" class="zone-chips" style="border-style:solid;border-color:#e2e8f0;"></div>
+      </div>
+      <div class="zone-row">
+        <div class="zone-label">备用 / 筛选</div>
+        <div id="poolZone" class="zone-chips" style="border-style:solid;border-color:#e2e8f0;"></div>
+      </div>
+    </div>
+
+    <!-- Active Filters Bar -->
+    <div id="activeFiltersBar" class="active-filters-bar hidden"></div>
+
+    <!-- Warning Banner (e.g. high cardinality columns truncated) -->
+    <div id="warnBanner" class="warn-banner hidden"></div>
+
+    <!-- Main Table Stage -->
+    <div id="tableStage" class="table-stage">
+      <table id="dataTable" class="data-table">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+        <tfoot id="tableFoot"></tfoot>
+      </table>
+
+      <!-- Empty / Dropzone / Loading Overlay -->
+      <div id="overlay" class="overlay">
+        <div id="loadingBox" style="display:none;">
+          <div class="spinner" style="margin:0 auto 10px auto;"></div>
+          <div id="loadingText" style="font-size:13px;font-weight:500;color:#1e293b;">正在加载报表...</div>
+        </div>
+        <div id="errorBox" style="display:none;max-width:520px;">
+          <div style="font-size:15px;font-weight:600;color:#b91c1c;margin-bottom:8px;">报表加载失败</div>
+          <div id="errorText" style="color:#475569;margin-bottom:14px;line-height:1.6;"></div>
+          <button id="btnRetryLocal" class="btn btn-primary" type="button">选择本地 .cus 文件打开</button>
+        </div>
+        <div id="dropzone" class="dropzone">
+          <h3>拖入伯俊 .cus 报表文件，或点击此处选择文件</h3>
+          <p>支持库存、销售、零售、采购、进销存、VIP 等全部伯俊 BOS 2.0 透视报表</p>
+          <p>100% 浏览器本地离线解析，不上传任何业务数据</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer / Pagination -->
+    <div class="footer-bar">
+      <div id="statusLeft">就绪</div>
+      <div class="pager">
+        <span id="pageInfo"></span>
+        <button id="btnPrevPage" class="btn" type="button" style="height:22px;padding:0 7px;">上一页</button>
+        <button id="btnNextPage" class="btn" type="button" style="height:22px;padding:0 7px;">下一页</button>
+        <label>每页
+          <select id="pageSizeSelect">
+            <option value="100">100</option>
+            <option value="200" selected>200</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dimension Filter Modal -->
+  <div id="filterBackdrop" class="filter-modal-backdrop hidden">
+    <div class="filter-modal">
+      <div class="filter-modal-header">
+        <span id="filterModalTitle">筛选维度</span>
+        <button id="btnFilterClose" class="btn" type="button" style="height:22px;padding:0 6px;">×</button>
+      </div>
+      <div class="filter-modal-body">
+        <input id="filterSearch" class="search-input" style="width:100%;" type="text" placeholder="搜索可选项..." />
+        <div style="display:flex;gap:6px;">
+          <button id="btnFilterSelectAll" class="btn" type="button" style="height:22px;">全选当前</button>
+          <button id="btnFilterClearAll" class="btn" type="button" style="height:22px;">清空</button>
+        </div>
+        <div id="filterList" class="filter-list"></div>
+      </div>
+      <div class="filter-modal-footer">
+        <button id="btnFilterCancel" class="btn" type="button">取消</button>
+        <button id="btnFilterApply" class="btn btn-primary" type="button">确定筛选</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/7zz.umd.js"></script>
+  <script src="./vendor/sql-wasm.js"></script>
+  <script src="./vendor/xlsx.full.min.js"></script>
+  <script src="./cus-engine.js"></script>
+  <script src="./viewer-app.js"></script>
+</body>
+</html>
