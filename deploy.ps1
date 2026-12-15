@@ -9,7 +9,7 @@ if(!$Root){$Root=(Read-Host '请输入包含 portal422 的项目根目录').Trim
 if(!$Root -or ![IO.Path]::IsPathRooted($Root)){throw '请使用绝对路径'}
 $rootPath=(Resolve-Path -LiteralPath $Root).ProviderPath
 $n=Join-Path $rootPath 'portal422/server/default/deploy/nds.war/html/nds'
-$backup=Join-Path $rootPath 'bos-viewer-backup-110'
+$backup=Join-Path $rootPath 'bos-viewer-backup-111'
 $viewer=Join-Path $n 'cxtab/webviewer'
 if(!(Test-Path -LiteralPath "$n/cxtab" -PathType Container)){throw '未找到报表目录'}
 function Get-Digest([byte[]]$data){

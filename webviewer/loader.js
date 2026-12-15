@@ -694,7 +694,7 @@ var nativeFetch = window.fetch.bind(window);
     }, 150);
   }
 
-  console.log('[BurgeonWebViewer] 1.1.0 已激活');
+  console.log('[BurgeonWebViewer] 1.1.1 已激活');
   scheduleScan();
   setInterval(scheduleScan, 1500);
 })();

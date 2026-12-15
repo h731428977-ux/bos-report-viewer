@@ -17,7 +17,7 @@ test('entry runs only in SSV and adds one same-site script',()=>{
   context.location.pathname=context.document.location.pathname='/html/nds/portal/ssv/index.jsp';
   runInNewContext(source,context);
   runInNewContext(source,context);
-  assert.deepEqual(scripts,['/html/nds/cxtab/webviewer/loader.js?v=1.1.0']);
+  assert.deepEqual(scripts,['/html/nds/cxtab/webviewer/loader.js?v=1.1.1']);
 });
 test('numeric sizes sort before missing sizes',()=>{
   assert.deepEqual(['10','','2'].sort(engine.compareDimensionValues),['2','10','']);

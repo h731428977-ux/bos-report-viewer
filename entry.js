@@ -1,5 +1,5 @@
 
-// BOS report viewer 1.1.0
+// BOS report viewer 1.1.1
 ; (function () {
   if (!/\/html\/nds\/portal\/ssv\/index\.jsp$/i.test(location.pathname) ||
       !window.ResizeObserver || window.__bjPortalBoot) return;
@@ -20,7 +20,7 @@
     var frames = doc.querySelectorAll('iframe,frame');
     for (var i=0;i<frames.length;i++) child(frames[i]);
     var s = doc.createElement('script');
-    s.src = '/html/nds/cxtab/webviewer/loader.js?v=1.1.0';
+    s.src = '/html/nds/cxtab/webviewer/loader.js?v=1.1.1';
     (doc.head || doc.documentElement).appendChild(s);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',function(){ attach(document); });

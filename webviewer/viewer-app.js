@@ -102,6 +102,7 @@
   }
 
   async function loadCusBuffer(arrayBuffer, fileName, titleOverride) {
+    cancelExport();
     showLoading('正在解压并解析 ' + (fileName || '报表文件') + ' ...');
     // Allow browser to paint spinner before synchronous WASM work
     await new Promise(function (r) { setTimeout(r, 30); });
@@ -809,35 +810,45 @@
     window.XLSX.writeFile(wb, name);
   }
 
-  function exportRawExcel() {
+  var activeExport = null;
+
+  function cancelExport() {
+    if (!activeExport) return;
+    activeExport = null;
+    elBtnExportRaw.textContent = '导出明细';
+  }
+
+  async function exportRawExcel() {
+    if (activeExport) {
+      cancelExport();
+      elStatusLeft.textContent = '已取消明细导出';
+      return;
+    }
     if (!state.report) return;
-    var maxExport = 50000;
-    var res = Engine.queryRawPage(state.report, {
-      filters: state.filters,
-      search: state.search,
-      sortCol: state.rawSort.col,
-      sortDir: state.rawSort.dir,
-      page: 1,
-      pageSize: maxExport
-    });
-    if (res.totalRows > maxExport) {
-      if (!window.confirm('当前筛选后共有 ' + res.totalRows + ' 条明细，导出上限为前 ' + maxExport + ' 条（建议先缩小筛选条件或导出透视汇总）。是否继续导出前 ' + maxExport + ' 条？')) {
-        return;
-      }
-    }
-    var aoa = [res.columns.map(function (c) { return c.label; })];
-    for (var i = 0; i < res.rows.length; i++) {
-      var row = res.rows[i].map(function (v, idx) {
-        if (res.columns[idx].isFact) return v === null || v === '' ? '' : Number(v);
-        return v;
-      });
-      aoa.push(row);
-    }
-    var ws = window.XLSX.utils.aoa_to_sheet(aoa);
-    var wb = window.XLSX.utils.book_new();
-    window.XLSX.utils.book_append_sheet(wb, ws, '原始明细');
     var name = (state.report.meta.name || '伯俊报表').replace(/[\\/:*?"<>|]/g, '_') + '_明细_' + getExportDateTag() + '.xlsx';
-    window.XLSX.writeFile(wb, name);
+    var job = activeExport = {};
+    elBtnExportRaw.textContent = '取消导出';
+    try {
+      var result = await Engine.buildRawWorkbook(state.report, {
+        filters: state.filters, search: state.search,
+        sortCol: state.rawSort.col, sortDir: state.rawSort.dir
+      }, window.XLSX, async function (count, total) {
+        elStatusLeft.textContent = '正在导出明细 ' + count + ' / ' + total;
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        if (activeExport !== job) throw new Error('已取消导出');
+      });
+      if (activeExport !== job) return;
+      elStatusLeft.textContent = '正在生成 Excel 文件…';
+      await new Promise(function (resolve) { setTimeout(resolve, 20); });
+      if (activeExport !== job) return;
+      window.XLSX.writeFile(result.workbook, name, {compression:true});
+      elStatusLeft.textContent = '已生成 ' + result.totalRows + ' 条明细，共 ' +
+        result.workbook.SheetNames.length + ' 张工作表';
+    } catch (err) {
+      if (activeExport === job) elStatusLeft.textContent = '导出失败：' + err.message;
+    } finally {
+      if (activeExport === job) cancelExport();
+    }
   }
 
   // ---- Event Bindings ----
@@ -949,6 +960,7 @@
     }
   };
   elBtnClose.onclick = function () {
+    cancelExport();
     if (isEmbedded) {
       window.parent.postMessage({ source: 'bj-webviewer', type: 'CLOSE_VIEWER' }, location.origin);
     }
@@ -959,6 +971,7 @@
     var msg = ev.data;
     if (!msg || msg.target !== 'bj-webviewer') return;
     if (msg.type === 'SET_STATUS') {
+      cancelExport();
       showLoading(msg.text || '正在处理...');
     } else if (msg.type === 'SET_ERROR') {
       showError(msg.text || '加载失败');

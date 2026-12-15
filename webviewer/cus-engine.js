@@ -915,14 +915,9 @@
   }
 
   /**
-   * Paginated raw detail query directly against SQLite (instant even on 270k rows!).
+   * Share one projection, filter and sort definition between browsing and export.
    */
-  function queryRawPage(report, opts) {
-    opts = opts || {};
-    var page = Math.max(1, Number(opts.page || 1));
-    var pageSize = Math.max(10, Math.min(2000, Number(opts.pageSize || 100)));
-    var offset = (page - 1) * pageSize;
-
+  function prepareRawQuery(report, opts) {
     var cols = [];
     report.dims.forEach(function (d) {
       if (d.isactive) cols.push({ col: d.col, label: d.label, isFact: false });
@@ -955,31 +950,82 @@
       return c.isFact ? safeQuoteIdent(c.col) : ('COALESCE(CAST(' + safeQuoteIdent(c.col) + " AS BLOB), '')");
     });
 
-    var dataSql = 'SELECT ' + selectExprs.join(', ') + ' FROM ad_cxtab_data' + where.sql + orderSql + ' LIMIT ? OFFSET ?';
-    var dataStmt = report._db.prepare(dataSql);
+    var dataSql = 'SELECT ' + selectExprs.join(', ') + ' FROM ad_cxtab_data' + where.sql + orderSql;
+    return { columns: cols, totalRows: totalRows, sql: dataSql, params: where.params };
+  }
+
+  function readRawRow(stmt, cols) {
+    var row = stmt.get();
+    for (var i = 0; i < cols.length; i++) {
+      if (!cols[i].isFact) row[i] = decodeBytes(row[i]);
+    }
+    return row;
+  }
+
+  function queryRawPage(report, opts) {
+    opts = opts || {};
+    var page = Math.max(1, Number(opts.page || 1));
+    var pageSize = Math.max(10, Math.min(2000, Number(opts.pageSize || 100)));
+    var offset = (page - 1) * pageSize;
+
+    var query = prepareRawQuery(report, opts);
+    var stmt = report._db.prepare(query.sql + ' LIMIT ? OFFSET ?');
     var rows = [];
     try {
-      dataStmt.bind(where.params.concat([pageSize, offset]));
-      while (dataStmt.step()) {
-        var r = dataStmt.get();
-        var out = new Array(cols.length);
-        for (var i = 0; i < cols.length; i++) {
-          out[i] = cols[i].isFact ? r[i] : decodeBytes(r[i]);
-        }
-        rows.push(out);
-      }
+      stmt.bind(query.params.concat([pageSize, offset]));
+      while (stmt.step()) rows.push(readRawRow(stmt, query.columns));
     } finally {
-      dataStmt.free();
+      stmt.free();
     }
-
     return {
-      columns: cols,
-      rows: rows,
-      totalRows: totalRows,
-      page: page,
-      pageSize: pageSize,
-      totalPages: Math.max(1, Math.ceil(totalRows / pageSize))
+      columns: query.columns, rows: rows, totalRows: query.totalRows,
+      page: page, pageSize: pageSize,
+      totalPages: Math.max(1, Math.ceil(query.totalRows / pageSize))
     };
+  }
+
+  // A single cursor avoids repeated OFFSET scans and keeps tied sort keys together.
+  // Excel allows 2^20 rows per sheet, including one repeated header.
+  async function buildRawWorkbook(report, opts, xlsx, onProgress) {
+    var query = prepareRawQuery(report, opts || {});
+    var headers = query.columns.map(function (col) { return col.label; });
+    if (!headers.length || headers.length > 16384) throw new Error('列数超出 Excel 支持范围');
+    var capacity = 1048575;
+    var wb = xlsx.utils.book_new();
+    var written = 0;
+    var stmt = report._db.prepare(query.sql);
+    try {
+      stmt.bind(query.params);
+      do {
+        var number = wb.SheetNames.length + 1;
+        var ws = xlsx.utils.aoa_to_sheet([headers], {dense:true});
+        xlsx.utils.book_append_sheet(wb, ws, '原始明细' + (number === 1 ? '' : '_' + number));
+        var inSheet = 0;
+        while (written < query.totalRows && inSheet < capacity) {
+          var size = Math.min(2000, capacity - inSheet, query.totalRows - written);
+          var batch = [];
+          for (var j = 0; j < size; j++) {
+            if (!stmt.step()) throw new Error('读取行数不足，已停止导出');
+            var row = readRawRow(stmt, query.columns);
+            for (var i = 0; i < row.length; i++) {
+              if (query.columns[i].isFact && row[i] != null && row[i] !== '') {
+                var value = Number(row[i]);
+                if (Number.isFinite(value)) row[i] = value;
+              }
+            }
+            batch.push(row);
+          }
+          xlsx.utils.sheet_add_aoa(ws, batch, {origin:inSheet + 1});
+          written += batch.length;
+          inSheet += batch.length;
+          if (onProgress) await onProgress(written, query.totalRows);
+        }
+      } while (written < query.totalRows);
+      if (stmt.step()) throw new Error('明细条数不一致，已停止导出');
+      return {workbook:wb, totalRows:written};
+    } finally {
+      stmt.free();
+    }
   }
 
   /**
@@ -1053,6 +1099,7 @@
     openCusBuffer: openCusBuffer,
     runPivot: runPivot,
     queryRawPage: queryRawPage,
+    buildRawWorkbook: buildRawWorkbook,
     getDistinctValues: getDistinctValues,
     buildPivotExportMatrix: buildPivotExportMatrix,
     formatFactValue: formatFactValue,

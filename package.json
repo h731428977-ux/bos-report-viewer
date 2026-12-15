@@ -1,6 +1,6 @@
 {
   "name": "bos-report-viewer",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "dependencies": {
     "7z-wasm": "^1.2.0",
